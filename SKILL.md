@@ -22,7 +22,16 @@ Antigravity CLI has an advanced decentralized client architecture. To achieve a 
 4. **`annotations/` (Annotations):** Protobuf text files (`.pbtxt`) containing session annotations and metadata.
 5. **`conversation_summaries.db` (Global Summary & FTS Index):** Global SQLite database used by `agy` to populate `/resume` and search sessions. Full sync creates WAL-safe snapshots (`sqlite3.Connection.backup()`) and merges `conversation_summaries`, `conversations_fts`, and `conversation_parents` row-by-row using column intersection (tolerant across differing `agy` schema versions), keeping the newest entry and ensuring valid status (`CASCADE_RUN_STATUS_IDLE`) and timestamps.
 6. **`media_cas/` (Attachments):** Synchronized during full sync when present.
-7. **Cross-Platform SSH & WSL Compatibility:** Fully supports Windows hosts with WSL targets via safe shell escaping (`wsl -e bash -c "<command>"`) and base64-encoded inline Python scripts, preventing quoting and path expansion issues across Python 3.8+ and SSH tunnels.
+7. **Cross-Platform SSH & WSL Compatibility:** Fully supports Windows hosts with WSL targets via safe shell escaping (`wsl -e bash -c "<command>"`) and base64-encoded inline Python scripts (no single-quote issues across bash, PowerShell, and CMD). When running inside WSL against `.local` hostnames that Linux mDNS cannot resolve, it automatically falls back to `ssh.exe`.
+
+## First-Time Onboarding (Agent Setup)
+This skill ships **without any personal hostnames, usernames, or paths**. If the user has not yet specified a remote host and no matching alias is obvious in `~/.ssh/config`, the agent must run a brief onboarding before syncing:
+1. Ask the user for:
+   - **Remote SSH host or alias** (e.g., `desktop`, `laptop`, or `user@host`).
+   - **Remote environment**: whether the remote target is native Linux/macOS or Windows with WSL (the script auto-detects WSL via `wsl --status`, but confirming avoids surprises).
+   - **SSH config / key setup**: whether passwordless SSH (`ssh <alias>` or `ssh.exe <alias>` on WSL) is already configured.
+   - **Optional defaults**: whether the user wants to save the alias(es) into their local `~/.ssh/config` or add a personal note in their local copy of this skill (never commit personal hosts/usernames to the shared repository).
+2. Verify connectivity once before running a full sync, and only store user-specific details in the user's local `~/.ssh/config` (or local skill override if explicitly requested).
 
 ## Workspace Rule
 Conversations are strictly anchored to the project directory. Once synchronized, the developer **must open the terminal inside the same project directory** (e.g., `~/MyProjects/App`) to view them using `/resume`, or toggle between tabs using `Tab` / `Ctrl+F` in the interactive picker.

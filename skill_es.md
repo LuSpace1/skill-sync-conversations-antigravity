@@ -22,9 +22,16 @@ Antigravity CLI tiene una arquitectura de cliente descentralizada. Para lograr u
 4. **`annotations/` (Anotaciones):** Archivos Protobuf (`.pbtxt`) con metadatos y anotaciones de la sesión.
 5. **`conversation_summaries.db` (Resúmenes Globales e Índice FTS):** Base de datos SQLite global que usa `agy` para listar sesiones en `/resume` y búsquedas. La sincronización completa genera snapshots seguros para WAL (`sqlite3.Connection.backup()`) y fusiona fila a fila `conversation_summaries`, `conversations_fts` y `conversation_parents` usando intersección de columnas (compatible entre distintas versiones de esquema de `agy`), conservando el registro más reciente con estado (`CASCADE_RUN_STATUS_IDLE`) y marcas de tiempo válidas.
 6. **`media_cas/` (Adjuntos):** Se sincroniza en la sincronización completa cuando existe.
-7. **Compatibilidad SSH con Windows y WSL:** Ejecuta comandos remotos con escape seguro para WSL (`wsl -e bash -c "<cmd>"`) y scripts Python en base64, evitando problemas de comillas y rutas en Python 3.8+ y túneles SSH.
+7. **Compatibilidad SSH con Windows y WSL:** Ejecuta comandos remotos con escape seguro para WSL (`wsl -e bash -c "<cmd>"`) y scripts Python en base64 (sin problemas de comillas simples entre bash, PowerShell y CMD). Cuando se ejecuta dentro de WSL y un host `.local` no resuelve por DNS de Linux, usa automáticamente `ssh.exe` como respaldo.
 
-*(Nota: Al sincronizar la clave de entorno, el sistema podría mostrar una leve advertencia indicando que el entorno ha cambiado, pero gracias a la coincidencia de claves y bases de datos, permitirá el funcionamiento normal).*
+## Onboarding / Configuración Inicial (Agente)
+Esta skill se distribuye **sin hosts, usuarios ni rutas personales**. Si el usuario todavía no indicó un equipo remoto y no hay un alias obvio en `~/.ssh/config`, el agente debe hacer un breve onboarding antes de sincronizar:
+1. Preguntar al usuario:
+   - **Host o alias SSH remoto** (ej. `pc`, `notebook` o `usuario@host`).
+   - **Entorno remoto:** si el destino es Linux/macOS nativo o Windows con WSL (el script detecta WSL automáticamente con `wsl --status`, pero confirmarlo evita sorpresas).
+   - **Acceso SSH:** si ya tiene configurada autenticación por clave SSH sin contraseña (`ssh <alias>` o `ssh.exe <alias>` desde WSL).
+   - **Preferencias opcionales:** si desea guardar los alias en su `~/.ssh/config` local o anotar sus propios alias en su copia local de la skill (sin subir datos personales al repositorio público).
+2. Verificar la conectividad antes de ejecutar una sincronización completa y guardar los datos específicos únicamente en la configuración local del usuario.
 
 ## Regla del Workspace
 Las conversaciones están estrictamente ancladas al directorio del proyecto. Una vez sincronizadas, el desarrollador **debe abrir la terminal dentro del mismo directorio del proyecto** (ej. `~/MisProyectos/App`) para verlas usando `/resume`.
