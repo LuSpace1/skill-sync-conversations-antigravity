@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -18,21 +19,61 @@ from modules.db_sync import (
     merge_db_snapshot,
 )
 
+# Active SSH binary ("ssh" by default, falls back to "ssh.exe" on WSL if needed)
+_SSH_BIN = "ssh"
 
-# Encode a Python snippet to run safely over SSH/WSL without shell quoting issues
+
+def _is_wsl_local():
+    """Return True if running inside WSL."""
+    if os.path.exists("/proc/sys/fs/interop"):
+        return True
+    try:
+        with open("/proc/version", encoding="utf-8") as f:
+            ver = f.read().lower()
+            return "microsoft" in ver or "wsl" in ver
+    except OSError:
+        return False
+
+
+def _select_ssh_bin(host):
+    """Pick 'ssh' or (on WSL) fall back to 'ssh.exe' when mDNS/.local resolution fails."""
+    global _SSH_BIN
+    _SSH_BIN = "ssh"
+    if not _is_wsl_local() or not shutil.which("ssh.exe"):
+        return _SSH_BIN
+    try:
+        r = subprocess.run(
+            ["ssh", "-o", f"ConnectTimeout={SSH_TIMEOUT}", "-o", "BatchMode=yes", host, "true"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        if r.returncode == 0:
+            return _SSH_BIN
+        err = r.stderr.decode(errors="replace").lower()
+        if "could not resolve hostname" in err or "name or service not known" in err:
+            _SSH_BIN = "ssh.exe"
+    except Exception:
+        pass
+    return _SSH_BIN
+
+
+# Encode a Python snippet to run safely over SSH/WSL/PowerShell without single-quote issues
 def _python_b64_cmd(python_code):
     encoded = base64.b64encode(python_code.encode("utf-8")).decode("ascii")
-    return f"python3 -c \"import base64; exec(base64.b64decode('{encoded}').decode('utf-8'))\""
+    return f'python3 -c "import base64,sys; exec(base64.b64decode(sys.argv[1]).decode())" {encoded}'
 
 
 # Detect if remote host uses WSL by running wsl --status
 def detect_wsl(host):
     """Detect if remote host uses WSL by running wsl --status."""
+    ssh_bin = _select_ssh_bin(host)
     try:
         r = subprocess.run(
-            ["ssh", host, "wsl --status"],
+            [ssh_bin, "-o", f"ConnectTimeout={SSH_TIMEOUT}", "-o", "BatchMode=yes", host, "wsl --status"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
             check=False,
         )
         return r.returncode == 0
@@ -43,14 +84,19 @@ def detect_wsl(host):
 # Check SSH connection with timeout and optional WSL prefix
 def verify_ssh(host, use_wsl):
     """Check SSH connection with timeout and optional WSL prefix."""
+    ssh_bin = _SSH_BIN
     try:
-        print(f"Checking SSH connection to {host}...")
+        print(f"Checking SSH connection to {host} (via {ssh_bin})...")
         if use_wsl:
-            cmd = ["ssh", "-o", f"ConnectTimeout={SSH_TIMEOUT}", host, "wsl -e bash -c true"]
+            cmd = [ssh_bin, "-o", f"ConnectTimeout={SSH_TIMEOUT}", host, "wsl -e bash -c true"]
         else:
-            cmd = ["ssh", "-o", f"ConnectTimeout={SSH_TIMEOUT}", host, "true"]
+            cmd = [ssh_bin, "-o", f"ConnectTimeout={SSH_TIMEOUT}", host, "true"]
         subprocess.run(
-            cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+            cmd,
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            stdin=subprocess.DEVNULL,
         )
         print("SSH connection successful.\n")
         return True
@@ -62,7 +108,7 @@ def verify_ssh(host, use_wsl):
 # Build SSH argument list with optional WSL prefix
 def build_ssh_cmd(host, use_wsl, remote_command):
     """Build SSH argument list with optional WSL prefix."""
-    cmd = ["ssh", host]
+    cmd = [_SSH_BIN, host]
     if use_wsl:
         cmd.append(f"wsl -e bash -c {shlex.quote(remote_command)}")
     else:
